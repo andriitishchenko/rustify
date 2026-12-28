@@ -73,8 +73,11 @@ struct GShape {
     tint: vec4f,
 };
 
-@group(0) @binding(3) var<storage, read> glasses: array<Glass>;
-@group(0) @binding(4) var<storage, read> gshapes: array<GShape>;
+struct Glasses { list: array<Glass> };
+struct GShapes { list: array<GShape> };
+
+@group(0) @binding(3) var<storage, read> glasses: Glasses;
+@group(0) @binding(4) var<storage, read> gshapes: GShapes;
 @group(1) @binding(0) var backdrop: texture_2d<f32>;
 
 struct VOut {
@@ -87,7 +90,7 @@ struct VOut {
 // half resolution, a strip around that inside so it is not drawn twice.
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-    let g = glasses[ii];
+    let g = glasses.list[ii];
     let lo = max(g.bounds.xy, g.clip.xy);
     let hi = min(g.bounds.zw, g.clip.zw);
     var o: VOut;
@@ -119,7 +122,7 @@ struct Field {
 // Union of the group's shapes with a smooth minimum, so nearby shapes merge
 // like drops of liquid.
 fn field(start: u32, count: u32, k: f32, p: vec2f) -> Field {
-    let s0 = gshapes[start];
+    let s0 = gshapes.list[start];
     let f0 = sd_squircle(p - s0.center, s0.half, s0.radius, s0.power);
     var f: Field;
     f.d = f0.x;
@@ -127,7 +130,7 @@ fn field(start: u32, count: u32, k: f32, p: vec2f) -> Field {
     f.tint = s0.tint;
     f.half = min(s0.half.x, s0.half.y);
     for (var i = 1u; i < count; i++) {
-        let s = gshapes[start + i];
+        let s = gshapes.list[start + i];
         let b = sd_squircle(p - s.center, s.half, s.radius, s.power);
         let kk = max(k, 0.001);
         let t = clamp(0.5 + 0.5 * (b.x - f.d) / kk, 0.0, 1.0);
@@ -141,10 +144,10 @@ fn field(start: u32, count: u32, k: f32, p: vec2f) -> Field {
 }
 
 fn field_d(start: u32, count: u32, k: f32, p: vec2f) -> f32 {
-    let s0 = gshapes[start];
+    let s0 = gshapes.list[start];
     var d = sd_squircle(p - s0.center, s0.half, s0.radius, s0.power).x;
     for (var i = 1u; i < count; i++) {
-        let s = gshapes[start + i];
+        let s = gshapes.list[start + i];
         let b = sd_squircle(p - s.center, s.half, s.radius, s.power).x;
         let kk = max(k, 0.001);
         let t = clamp(0.5 + 0.5 * (b - d) / kk, 0.0, 1.0);
@@ -249,7 +252,7 @@ fn vibrance(c: vec3f, s: f32) -> vec3f {
 // covers the edge around it.
 @vertex
 fn vs_half(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-    let g = glasses[ii];
+    let g = glasses.list[ii];
     // Two pixels more than the inside, for the filter that scales it up.
     let r = g.interior + vec4f(-2.0, -2.0, 2.0, 2.0);
     var o: VOut;
@@ -261,7 +264,7 @@ fn vs_half(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
 
 @fragment
 fn fs_half(in: VOut) -> @location(0) vec4f {
-    let c = shade(glasses[in.i], in.p);
+    let c = shade(glasses.list[in.i], in.p);
     // The target has fewer steps than the scene. Noise below one step hides them, as in `present`.
     let n = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715)))) - 0.5;
     return vec4f(c.rgb + n / 255.0, c.a);
@@ -269,7 +272,7 @@ fn fs_half(in: VOut) -> @location(0) vec4f {
 
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-    let g = glasses[in.i];
+    let g = glasses.list[in.i];
     let p = in.p;
     return shade(g, p) * mask_coverage(g.mask, p) * clip_coverage(g.clip, p);
 }

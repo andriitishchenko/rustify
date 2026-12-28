@@ -20,8 +20,12 @@ struct Info {
     behind_b: f32,
 };
 
-@group(0) @binding(0) var<storage, read> probes: array<Probe>;
-@group(0) @binding(1) var<storage, read_write> stats: array<Stat>;
+// Lists are members of a struct, see `common.wgsl`.
+struct Probes { list: array<Probe> };
+struct Stats { list: array<Stat> };
+
+@group(0) @binding(0) var<storage, read> probes: Probes;
+@group(0) @binding(1) var<storage, read_write> stats: Stats;
 @group(0) @binding(2) var backdrop: texture_2d<f32>;
 @group(0) @binding(3) var samp: sampler;
 @group(0) @binding(4) var<uniform> info: Info;
@@ -33,7 +37,7 @@ const MIPS: u32 = 6u;
 @compute @workgroup_size(1)
 fn main(@builtin(workgroup_id) id: vec3u) {
     let i = info.first + id.x;
-    let r = probes[i].rect;
+    let r = probes.list[i].rect;
     let size = max(r.zw - r.xy, vec2f(1.0));
     let lod = clamp(log2(max(size.x, size.y) / f32(N)), 0.0, 4.0);
     var m = 0.0;
@@ -51,5 +55,5 @@ fn main(@builtin(workgroup_id) id: vec3u) {
     }
     let k = f32(N * N);
     m /= k;
-    stats[i] = Stat(m, sqrt(max(m2 / k - m * m, 0.0)));
+    stats.list[i] = Stat(m, sqrt(max(m2 / k - m * m, 0.0)));
 }

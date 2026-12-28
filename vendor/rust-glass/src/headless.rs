@@ -239,6 +239,61 @@ mod tests {
         }
     }
 
+    /// A covered window looks for changes, but has nothing to draw them on.
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn changes_that_a_covered_window_did_not_show_are_drawn_later() {
+        let wanted = drawn(&mut Headless::new(400, 200, 1.).unwrap(), 0.5);
+        for shown_before in [false, true] {
+            let mut host = Headless::new(400, 200, 1.).unwrap();
+            if shown_before {
+                drawn(&mut host, 24.);
+            }
+            for n in 0..120 {
+                host.time += 0.016;
+                run_ui(&mut host.ctx, &mut Pane(0.5), &host.info, vec2(400., 200.), 1., host.time, &[]);
+                host.renderer.upload_atlas(&mut host.ctx.text);
+                let changed = host.renderer.changed(&host.ctx.paint.data, 400, 200);
+                assert!(changed || n > 0, "the first frame differs from what is shown");
+            }
+            // What was found is not found again, so without this the window would stay as it was.
+            assert!(!host.renderer.changed(&host.ctx.paint.data, 400, 200));
+            host.renderer.forget();
+            host.step(&mut Pane(0.5), 0.016, &[]);
+            let off = host.pixels().iter().zip(&wanted).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(off <= Some(1), "shown before: {shown_before}, {off:?} off");
+        }
+    }
+
+    /// Glass takes its appearance from the backdrop, or from the theme where the driver cannot measure it.
+    #[test]
+    #[ignore = "requires a graphics adapter that can measure"]
+    fn glass_adapts_only_where_it_is_measured() {
+        struct Button(f32);
+        impl App for Button {
+            fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+                let all = ctx.screen;
+                ctx.background().fill(all, 0., Color::BLACK);
+                let mut g = Glass::new(Rect::from_min_size(vec2(40., 40.), vec2(80., 40.)), 20., ctx.theme.regular);
+                self.0 = ctx.prepare_glass(Id::new("button"), &mut g, true).darkness;
+                ctx.background().glass(&g)
+            }
+        }
+        for measured in [true, false] {
+            let mut host = Headless::new(160, 120, 1.).unwrap();
+            assert!(!host.ctx.theme.dark && host.ctx.theme.adaptive);
+            if !measured {
+                host.renderer.do_not_measure();
+            }
+            let mut button = Button(0.);
+            for _ in 0..120 {
+                host.step(&mut button, 0.016, &[]);
+                assert!(measured || !host.renderer.stats_pending());
+            }
+            assert_eq!(button.0 > 0.5, measured, "darkness {}", button.0);
+        }
+    }
+
     /// A page that scrolls below glass, over layers as large as the window that seldom change.
     #[test]
     #[ignore = "requires a graphics adapter"]

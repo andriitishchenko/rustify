@@ -50,6 +50,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     lost: Arc<AtomicBool>,
+    /// The driver could not build the shader that measures, so later renderers do not try again.
+    unmeasured: AtomicBool,
 }
 
 impl Gpu {
@@ -129,13 +131,36 @@ impl Gpu {
             assert!(flag.load(Ordering::Acquire), "wgpu error: {e}");
             log::debug!("on a lost device: {e}");
         }));
-        Ok(Self { instance, adapter, device, queue, lost })
+        Ok(Self { instance, adapter, device, queue, lost, unmeasured: AtomicBool::new(false) })
     }
 
     /// Whether the device is gone, after a driver update, a crash of the
     /// driver or an unplugged GPU. Nothing made with it works any more.
     pub fn lost(&self) -> bool {
         self.lost.load(Ordering::Acquire)
+    }
+
+    /// The pipeline that measures, from `make`, or `None` where the driver cannot build it.
+    ///
+    /// The Metal compiler for Intel in macOS 12 crashes on the thread limit that wgpu writes into every
+    /// compute shader. Only the measurements need one, so a Mac can do without them. Anywhere else a
+    /// failure is a mistake, and so is a shader or layout that is not valid, on a Mac too.
+    fn measuring(&self, make: impl FnOnce() -> wgpu::ComputePipeline) -> Option<wgpu::ComputePipeline> {
+        if !cfg!(target_os = "macos") {
+            return Some(make());
+        }
+        if self.unmeasured.load(Ordering::Relaxed) {
+            return None;
+        }
+        // What the compiler of the driver reports is an internal error.
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let pipe = make();
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            log::warn!("glass does not adapt to what is behind it: {e}");
+            self.unmeasured.store(true, Ordering::Relaxed);
+            return None;
+        }
+        Some(pipe)
     }
 
     pub fn describe(&self) -> String {
@@ -1042,7 +1067,8 @@ pub struct Renderer {
     blur_pipe: wgpu::RenderPipeline,
     bed_pipe: wgpu::RenderPipeline,
     present_pipe: wgpu::RenderPipeline,
-    stats_pipe: wgpu::ComputePipeline,
+    /// None where the driver cannot build it. Glass then keeps its colors whatever is behind it.
+    stats_pipe: Option<wgpu::ComputePipeline>,
     shape_layout: wgpu::BindGroupLayout,
     glass_layout: wgpu::BindGroupLayout,
     backdrop_layout: wgpu::BindGroupLayout,
@@ -1293,14 +1319,17 @@ impl Renderer {
         );
         let present_pipe =
             pipe(&device, "present", &layouts[2], &shaders.blur, ("vs", "present"), TriangleList, output, None);
-        let stats_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("stats"),
-            layout: Some(&pipe_layout(&device, &[&stats_layout])),
-            module: &stats_mod,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let measure = || {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("stats"),
+                layout: Some(&pipe_layout(&device, &[&stats_layout])),
+                module: &stats_mod,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let stats_pipe = gpu.measuring(measure);
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
@@ -2034,6 +2063,12 @@ impl Renderer {
         if self.quality == Quality::Auto { self.auto.step } else { self.quality.step() }
     }
 
+    /// Draws as with a driver that cannot build the shader that measures.
+    #[cfg(test)]
+    pub(crate) fn do_not_measure(&mut self) {
+        self.stats_pipe = None;
+    }
+
     pub fn stats_pending(&self) -> bool {
         self.readbacks.iter().any(|r| r.state.load(Ordering::Acquire) != 0)
     }
@@ -2251,7 +2286,7 @@ impl Renderer {
                 // All it reads is in one of the areas.
                 add_capture(caps, Capture { rect: u.reads, first: u.first() });
                 lod = lod.max(u.lod);
-                if u.probe != u32::MAX && probe_list.len() < MAX_PROBES as usize {
+                if self.stats_pipe.is_some() && u.probe != u32::MAX && probe_list.len() < MAX_PROBES as usize {
                     probe_list.push(u.probe);
                 }
             }
@@ -2438,9 +2473,9 @@ impl Renderer {
                         }
                     }
                     let probes = probe_ranges[pi].clone();
-                    if !probes.is_empty() && pi < MAX_PASSES as usize {
+                    if let Some(pipe) = &self.stats_pipe && !probes.is_empty() && pi < MAX_PASSES as usize {
                         let mut cp = enc.begin_compute_pass(&Default::default());
-                        cp.set_pipeline(&self.stats_pipe);
+                        cp.set_pipeline(pipe);
                         cp.set_bind_group(0, &lv.stats_group, &[(pi as u64 * INFO_STRIDE) as u32]);
                         cp.dispatch_workgroups(probes.len() as u32, 1, 1);
                     }
@@ -2832,6 +2867,37 @@ mod tests {
         let at = data.shapes.len() as u32;
         data.shapes.push(s);
         data.cmds.push(Cmd::Shapes { start: at, end: at + 1, image: ImageId(0) });
+    }
+
+    /// The Metal compiler for Intel in macOS 12 crashes on such an argument, and the app with it.
+    #[test]
+    fn no_buffer_of_a_shader_is_an_array_itself() {
+        let all = [include_str!("common.wgsl"), include_str!("shape.wgsl"), include_str!("glass.wgsl"), include_str!("blur.wgsl"), include_str!("stats.wgsl")];
+        let buffers: Vec<&str> = all.iter().flat_map(|s| s.lines()).filter(|l| l.contains("var<storage")).collect();
+        assert_eq!(buffers.len(), 6);
+        for line in buffers {
+            assert!(!line.contains("array<"), "{line}");
+        }
+    }
+
+    /// Only a driver that cannot build the shader is an excuse to go without measurements.
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    #[should_panic(expected = "wgpu error: Validation Error")]
+    fn a_mistake_in_the_shader_that_measures_is_not_hidden() {
+        let gpu = Gpu::new(Gpu::instance(), None, false).expect("a GPU");
+        let module = shader(&gpu.device, "stats", include_str!("stats.wgsl").into());
+        gpu.measuring(|| {
+            gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("stats"),
+                // Without the buffers that the shader reads.
+                layout: Some(&pipe_layout(&gpu.device, &[])),
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        });
     }
 
     #[test]

@@ -454,6 +454,8 @@ struct Host<A: App> {
     asked: Option<Instant>,
     /// It has been on its way for so long that nobody can see the window.
     unseen: bool,
+    /// Changes were found for a frame that a covered window did not show, so the next one is drawn in full.
+    skipped: bool,
     /// When the refresh rate of the display is read again.
     look_at: Instant,
     error: Option<String>,
@@ -493,6 +495,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         exposed: true,
         asked: None,
         unseen: false,
+        skipped: false,
         look_at: start,
         error: None,
         asleep: false,
@@ -964,8 +967,8 @@ impl<A: App> Host<A> {
                 use wgpu::CurrentSurfaceTexture as C;
                 let looked = enc.elapsed();
                 let (side_dirty, main_dirty) = renderer.dirty_split(side_px);
-                let need_side = side_px > 0 && (side_dirty || !split.side_drawn || self.exposed);
-                let need_main = width > side_px && (main_dirty || !split.main_drawn || self.exposed);
+                let need_side = side_px > 0 && (side_dirty || !split.side_drawn || self.exposed || self.skipped);
+                let need_main = width > side_px && (main_dirty || !split.main_drawn || self.exposed || self.skipped);
                 let acquire = |surf: &wgpu::Surface<'static>, cfg: &mut wgpu::SurfaceConfiguration, dev: &wgpu::Device| -> Result<Option<wgpu::SurfaceTexture>, bool> {
                     match surf.get_current_texture() {
                         C::Success(t) => Ok(Some(t)),
@@ -985,6 +988,7 @@ impl<A: App> Host<A> {
                     match acquire(&split.main_surface, &mut split.main_config, &live.gpu.device) {
                         Ok(f) => f,
                         Err(false) => {
+                            self.skipped = true;
                             self.wake_at = Some(now + self.app.minimized_interval().unwrap_or(COVERED_INTERVAL));
                             return;
                         }
@@ -1002,6 +1006,7 @@ impl<A: App> Host<A> {
                     match acquire(&split.side_surface, &mut split.side_config, &live.gpu.device) {
                         Ok(f) => f,
                         Err(false) => {
+                            self.skipped = true;
                             self.wake_at = Some(now + self.app.minimized_interval().unwrap_or(COVERED_INTERVAL));
                             return;
                         }
@@ -1016,6 +1021,9 @@ impl<A: App> Host<A> {
                     None
                 };
                 enc = Instant::now() - looked;
+                if std::mem::take(&mut self.skipped) {
+                    renderer.forget();
+                }
                 let main_view = main_frame.as_ref().map(|f| f.texture.create_view(&Default::default()));
                 let side_view = side_frame.as_ref().map(|f| f.texture.create_view(&Default::default()));
                 renderer.corner = 0.0;
@@ -1058,6 +1066,7 @@ impl<A: App> Host<A> {
                 // Other windows cover all of it. The app goes on at the pace of a minimized one, and
                 // input, a wake or the window coming into view draw at once.
                 C::Occluded => {
+                    self.skipped = true;
                     self.wake_at = Some(now + self.app.minimized_interval().unwrap_or(COVERED_INTERVAL));
                     return;
                 }
@@ -1070,6 +1079,9 @@ impl<A: App> Host<A> {
             };
             // Without the wait for the display.
             enc = Instant::now() - looked;
+            if std::mem::take(&mut self.skipped) {
+                renderer.forget();
+            }
             let view = frame.texture.create_view(&Default::default());
             let square = live.corner <= 0.0
                 || live.window.is_maximized()

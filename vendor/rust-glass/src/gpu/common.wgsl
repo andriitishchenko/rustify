@@ -25,7 +25,11 @@ struct Mask {
 };
 
 @group(0) @binding(0) var<uniform> G: Globals;
-@group(0) @binding(1) var<storage, read> masks: array<Mask>;
+// Every list in a buffer is the member of a struct. The Metal compiler for Intel in macOS 12 crashes on an
+// argument that is an array itself.
+struct Masks { list: array<Mask> };
+
+@group(0) @binding(1) var<storage, read> masks: Masks;
 @group(0) @binding(2) var samp: sampler;
 
 // Signed distance and outward normal of a rounded rectangle with continuous
@@ -57,7 +61,7 @@ fn edge_aa(d: f32) -> f32 {
 
 // Coverage of one mask, without the masks it is combined with.
 fn one_mask(index: u32, p: vec2f) -> f32 {
-    let m = masks[index - 1u];
+    let m = masks.list[index - 1u];
     let c = (m.rect.xy + m.rect.zw) * 0.5;
     let h = (m.rect.zw - m.rect.xy) * 0.5;
     let d = sd_squircle(p - c, h, m.radius, m.power).x;
@@ -81,7 +85,7 @@ fn mask_coverage(index: u32, p: vec2f) -> f32 {
     var i = index;
     while (i != 0u && a > 0.0) {
         a *= one_mask(i, p);
-        i = masks[i - 1u].parent;
+        i = masks.list[i - 1u].parent;
     }
     return a;
 }

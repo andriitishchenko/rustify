@@ -15,7 +15,9 @@ struct Shape {
     turn: f32,          // around the center, fills and images only
 };
 
-@group(0) @binding(3) var<storage, read> shapes: array<Shape>;
+struct Shapes { list: array<Shape> };
+
+@group(0) @binding(3) var<storage, read> shapes: Shapes;
 @group(1) @binding(0) var glyphs: texture_2d<f32>;
 @group(1) @binding(1) var sprites: texture_2d<f32>;
 @group(2) @binding(0) var image: texture_2d<f32>;
@@ -98,7 +100,7 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-    let s = shapes[ii];
+    let s = shapes.list[ii];
     let c = quad_corner(vi);
     var lo = s.rect.xy;
     var hi = s.rect.zw;
@@ -150,7 +152,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
 
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-    let s = shapes[in.i];
+    let s = shapes.list[in.i];
     let p = in.p;
     var cov = 1.0;
     var color = s.color;
