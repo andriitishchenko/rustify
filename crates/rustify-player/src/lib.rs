@@ -84,14 +84,14 @@ async fn resolve_track_uri(sp: &SpClient, uri: &str) -> String {
         return resolved;
     }
     let resolved = sp.resolved_track_uri(uri).await;
-    if let Some(resolved) = resolved {
-        if let Ok(mut guard) = relinked_uris().lock() {
-            guard.insert(uri.to_string(), resolved.clone());
+    if let Ok(mut guard) = relinked_uris().lock() {
+        // A track that needs no relink stays without one for this run.
+        guard.insert(uri.to_string(), resolved.clone().unwrap_or_else(|| uri.to_string()));
+        if let Some(resolved) = &resolved {
             guard.insert(resolved.clone(), resolved.clone());
         }
-        return resolved;
     }
-    uri.to_string()
+    resolved.unwrap_or_else(|| uri.to_string())
 }
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -398,9 +398,9 @@ impl Player {
         let output_eq = eq.clone();
         let playback_wake = PlaybackWake::default();
         let engine_wake = playback_wake.clone();
+        let account = session.username().unwrap_or_default();
         std::thread::spawn(move || {
-            // The formats an account may play say nothing about the next one.
-            rustify_core::spclient::reset_format_access();
+            rustify_core::spclient::restore_format_access(cache.dir(), &account);
             let loader = match Loader::new(ApiClient::from_session(&session), cache.clone()) {
                 Ok(loader) => loader,
                 Err(e) => {

@@ -385,7 +385,7 @@ impl Desk {
         if let Some(moved) = prefs.move_volume() {
             extra.last_volume = extra.last_volume.map(moved)
         }
-        css::set_colors(extra.colors);
+        css::set_colors(extra.palette().copied().unwrap_or_default());
         css::set_backdrop(extra.theme_choice("background") == "From the theme", false);
         rustify_core::spclient::set_audio_quality(extra.audio_quality);
         let cached_access = extra.dj_access;
@@ -465,6 +465,7 @@ impl Desk {
                 extra.private_session(),
             ),
             media: None,
+            window_title: String::new(),
             hotkeys: None,
             pace: Default::default(),
             jobs,
@@ -488,6 +489,7 @@ impl Desk {
             art: Art::default(),
             movie: Default::default(),
             mixer: Default::default(),
+            friends: Default::default(),
             themes: Default::default(),
             picture: Default::default(),
             updater: Default::default(),
@@ -678,6 +680,9 @@ impl Desk {
         // It would go on with the old login and the old proxy, and nobody would save its result.
         if let Some(download) = self.download.take() {
             download.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            ctx.toast(Some(Icon::Info), tr("Download canceled"))
+        }
+        if self.v.export.take().is_some() {
             ctx.toast(Some(Icon::Info), tr("Download canceled"))
         }
         if let Some(p) = self.presence.take() {
@@ -1453,7 +1458,13 @@ impl Desk {
             self.v.connect = snapshot;
             if error_changed {
                 if let Some(message) = error {
-                    ctx.toast(Some(Icon::Warning), connect_toast(&message));
+                    // One message is enough: what is refused once is refused for a while.
+                    let quiet = if message == "Rate limited" { 60. } else { 6. };
+                    let said = self.v.connect_said.as_ref().is_some_and(|(m, at)| *m == message && ctx.time - at < quiet);
+                    if !said {
+                        ctx.toast(Some(Icon::Warning), connect_toast(&message));
+                        self.v.connect_said = Some((message, ctx.time))
+                    }
                 }
             }
         }
@@ -1461,8 +1472,8 @@ impl Desk {
         if let Some(rv) = self.v.connect_volume.as_mut() {
             if ctx.time - rv.changed_at > 1.2 {
                 self.v.connect_volume = None;
-            } else if ctx.time - rv.sent_at >= 0.06 {
-                rv.sent_at = ctx.time;
+            } else if rv.sent != Some(rv.value) {
+                rv.sent = Some(rv.value);
                 send_volume = Some((rv.target.clone(), rv.value));
             }
         }
@@ -1679,6 +1690,12 @@ impl Desk {
             None => "Rustify".into(),
         };
         tray::status(&tip, a.is_playing());
+        let liked = a
+            .now_playing
+            .as_ref()
+            .filter(|t| t.uri.starts_with("spotify:track:") && t.narration.is_none())
+            .map(|t| self.saved(&t.uri));
+        tray::liked(liked);
     }
     /// On Wayland a covered window may get no draw callbacks. Process transport
     /// events without replacing the state used by the next frame's transition.
@@ -2060,6 +2077,7 @@ impl Desk {
         self.remember_played();
         self.remember_heard();
         self.dj_tick(ctx);
+        self.friends_tick(ctx);
         self.sleep_poll(Some(ctx));
         ctx.quality = if self.extra.eco || self.pace.simple() && !self.extra.no_tune {
             Quality::Low
@@ -2078,6 +2096,7 @@ impl Desk {
                         self.jobs.dj_access()
                     }
                 }
+                Event::Friends(request, result) => self.friends_loaded(request, result),
                 Event::DjAccess(value) => {
                     if let Some(allowed) = value {
                         self.set_dj_access(allowed);
@@ -2612,8 +2631,17 @@ impl Desk {
             }
         }
     }
+    /// The name of the window: the song and artist while something plays, as Spotify shows it.
+    pub fn sync_window_title(&mut self, win: &Window) {
+        let title = window_title(self.audio.now_playing.as_ref());
+        if self.window_title != title {
+            win.set_title(&title);
+            self.window_title = title;
+        }
+    }
     pub fn windows(&mut self, win: Option<&Window>) {
         let Some(w) = win else { return };
+        self.sync_window_title(w);
         if self.extra.no_keys {
             self.media = None;
             self.v.media_tried = false
@@ -2640,9 +2668,34 @@ impl Desk {
     }
 }
 
+/// The name of the window: the song and artist while something plays, as Spotify shows it.
+fn window_title(track: Option<&Track>) -> String {
+    let app = user_data::OWN_NAME.unwrap_or(tr("Rustify"));
+    let Some(t) = track else { return app.into() };
+    let name = if t.title.is_empty() { tr("Untitled") } else { item_title(&t.uri, &t.title) };
+    let artists = t.artist_names.trim();
+    if artists.is_empty() { name.to_string() } else { format!("{name} - {artists}") }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{iso, merge_search_history, restore_for_account, same_folder, seek_target, RecentItem};
+    use super::{iso, merge_search_history, restore_for_account, same_folder, seek_target, window_title, RecentItem, Track, tr, user_data};
+
+    #[test]
+    fn the_window_title_names_the_song_and_artist_like_spotify() {
+        let track = Track {
+            uri: "spotify:track:0123456789abcdefghijkL".into(),
+            title: "deathmarrried".into(),
+            artist_names: "satn".into(),
+            ..Default::default()
+        };
+        assert_eq!(window_title(Some(&track)), "deathmarrried - satn");
+        let alone = Track { artist_names: " ".into(), ..track.clone() };
+        assert_eq!(window_title(Some(&alone)), "deathmarrried");
+        let unnamed = Track { title: String::new(), artist_names: "satn".into(), ..track };
+        assert_eq!(window_title(Some(&unnamed)), format!("{} - satn", tr("Untitled")));
+        assert_eq!(window_title(None), user_data::OWN_NAME.unwrap_or(tr("Rustify")));
+    }
 
     #[test]
     fn folders_differ_by_case_only_where_the_system_says_so() {

@@ -1815,7 +1815,7 @@ impl Desk {
             note(ui, tr("Rustify plays on its own"))
         }
         if !searching { group(ui, tr("Appearance")); }
-        if settings_hit_any(&q, &["Appearance", "Themes", "skin", "Spotify", "Liquid Glass", "interface", "Color themes"]) {
+        if settings_hit_any(&q, &["Appearance", "Themes", "skin", "Spotify", "Liquid Glass", "interface", "Colors"]) {
             if searching {
                 settings_mark();
             }
@@ -2248,6 +2248,10 @@ impl Desk {
         }
     }
     pub fn color_settings(&mut self, ui: &mut Ui, query: &str) {
+        // Element colors belong to Spotify and Liquid Glass; the Music version keeps its own colors.
+        if css::apple() {
+            return;
+        }
         let searching = !query.trim().is_empty();
         let base = css::base_active();
         let spotify = css::spotify();
@@ -2276,6 +2280,7 @@ impl Desk {
         if searching && !any {
             return;
         }
+        let mut palette = self.extra.palette().copied().unwrap_or_default();
         let mut changed = false;
         let mut draw_rows = |ui: &mut Ui, colors: &mut crate::css::ThemeColors, all: bool, changed: &mut bool| {
             macro_rules! row {
@@ -2305,7 +2310,7 @@ impl Desk {
         if searching {
             settings_mark();
             group(ui, tr("Element colors"));
-            draw_rows(ui, &mut self.extra.colors, all, &mut changed);
+            draw_rows(ui, &mut palette, all, &mut changed);
         } else {
             ui.space(10.);
             Collapsing::new(tr("Element colors")).show(ui, |ui| {
@@ -2313,11 +2318,12 @@ impl Desk {
                     ui,
                     tr("Pick colors for interface elements. They apply to Spotify and Liquid Glass; reset a color to return to the current version's default."),
                 );
-                draw_rows(ui, &mut self.extra.colors, true, &mut changed);
+                draw_rows(ui, &mut palette, true, &mut changed);
             });
         }
         if changed {
-            css::set_colors(self.extra.colors);
+            self.extra.set_palette(palette);
+            css::set_colors(palette);
             self.save();
             ui.ctx.request_repaint();
         }

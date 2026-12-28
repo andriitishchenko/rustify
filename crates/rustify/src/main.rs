@@ -17,6 +17,7 @@ mod devices;
 mod dj;
 mod equalizer;
 mod feed;
+mod friends;
 mod glass;
 mod hotkeys;
 mod i18n;
@@ -170,6 +171,13 @@ impl Rustify {
                 tray::Command::Toggle => {
                     if let Some(d) = self.desk.as_mut() {
                         d.toggle()
+                    }
+                }
+                tray::Command::ToggleLike => {
+                    if let Some(d) = self.desk.as_mut() {
+                        if let Some(t) = d.audio.now_playing.clone() {
+                            d.like(ctx, &t)
+                        }
                     }
                 }
                 tray::Command::Next => {
@@ -523,6 +531,7 @@ impl App for Rustify {
     fn minimized_update(&mut self) {
         self.poll_auth();
         self.sync_tray_visibility();
+        let window = self.window.clone();
         if let Some(d) = &mut self.desk {
             let a = d.player.snapshot();
             d.poll_remote_ab_minimized(&a);
@@ -537,6 +546,9 @@ impl App for Rustify {
             d.sleep_poll(None);
             d.sync_discord();
             d.sync_tray();
+            if let Some(w) = window.as_deref() {
+                d.sync_window_title(w)
+            }
             d.drop_pictures()
         }
     }
@@ -591,7 +603,10 @@ impl App for Rustify {
         self.pump_tray(ctx);
         // A covered window gets no frames, and the next song still needs its transition.
         if let Some(d) = self.desk.as_mut() {
-            d.transport_woken()
+            d.transport_woken();
+            if let Some(w) = self.window.as_deref() {
+                d.sync_window_title(w)
+            }
         }
     }
     fn closed(&mut self) {
@@ -644,6 +659,10 @@ impl App for Rustify {
             }
         }
         let mut drew_mini = false;
+        let window_active = !self.mini.active() && self.window.as_ref().is_some_and(|w| w.has_focus());
+        if let Some(d) = self.desk.as_mut() {
+            d.friends.focused = window_active;
+        }
         if self.skin().is_none() {
             if let Some(d) = self.desk.as_mut() {
                 d.tick(ctx)
@@ -833,10 +852,10 @@ fn run_app() -> Result<(), String> {
     let mut stored = std::fs::read(user_data::data_dir().join("interface.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<model::Extras>(&b).ok());
-    css::set_colors(stored.as_ref().map_or_else(Default::default, |e| e.colors));
     icons::set(stored.as_ref().map_or_else(Default::default, |e| e.icon));
     if let Some(e) = &mut stored {
         themes::convert(e);
+        css::set_colors(e.palette().copied().unwrap_or_default());
         css::set_backdrop(e.theme_choice("background") == "From the theme", false);
         themes::start(e)
     }
@@ -931,6 +950,8 @@ struct Desk {
     dj_access: Option<bool>,
     connect: connect::Receiver,
     media: Option<media::Media>,
+    /// What the window title last said, so it only changes when the song does.
+    window_title: String,
     hotkeys: Option<hotkeys::Hotkeys>,
     pace: pace::Pace,
     jobs: Jobs,
@@ -955,6 +976,7 @@ struct Desk {
     art: Art,
     movie: playback::Movie,
     mixer: mixer::Mixer,
+    friends: friends::FriendsState,
     themes: themes::Themes,
     picture: picture::Picture,
     updater: updater::Updater,

@@ -46,7 +46,7 @@ Rustify is not affiliated with Spotify AB. Playback, login, catalog, caching, an
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/don-toliver.png" alt="Artist page — Don Toliver">
+      <img src="docs/screenshots/artist.png" alt="Artist page — Juno Vale">
       <br>
       <sub><b>Artist pages</b> — top tracks, albums, singles, bio and verified badges</sub>
     </td>
@@ -206,7 +206,34 @@ The packages share the desktop entry, icon, and AppStream metainfo for `io.githu
 **Themes** in the side panel, or the palette in the bar of the Spotify version, shows the gallery:
 
 - **Themes** are whole looks: where things are, how they are drawn and how they move. They are written in Rust and part of the app. Spotify and Liquid Glass are ours, and Apple Music by [Glongq](https://github.com/Glongq) looks and works like the app on a Mac, light or dark. A press on a card opens its page with pictures, and **Use theme** on the picture puts it on. Every theme has settings of its own on the **Appearance** tab, such as its glass, corners and sizes, next to the zoom level and the performance.
-- **Color themes** only change colors and go with every theme. One press puts them on, and **Default** goes back to the colors of the theme. In Liquid Glass the background comes from the music, or from the color theme if you like that better.
+- **Color themes** only change colors. Each theme keeps the colors chosen for it; **Default** goes back to the colors of the theme. In Liquid Glass the background comes from the music, or from the color theme if you like that better.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/themes.png" alt="Themes — whole looks and the color theme gallery">
+      <br>
+      <sub><b>Themes</b> — Spotify, Liquid Glass and Apple Music, with the gallery of color themes</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/colors.png" alt="Color themes — each theme keeps its own palette">
+      <br>
+      <sub><b>Color themes</b> — each theme keeps its own palette; edit one or start your own</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/appearance.png" alt="Theme settings — corners, sizes and options for each theme">
+      <br>
+      <sub><b>Theme settings</b> — corners, sizes, glass and the options of each theme</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/apple-music.png" alt="Apple Music theme">
+      <br>
+      <sub><b>Apple Music</b> — light or dark, with its own layout and controls</sub>
+    </td>
+  </tr>
+</table>
 
 **New color theme** starts one of your own with the colors you have now. You change them on its page, and **Suggest for everyone** there puts it on GitHub. A new theme is a pull request with Rust code and comes to everybody with the next version. **Copy guide for an AI** copies what an assistant needs to know for either. See [themes/README.md](themes/README.md).
 

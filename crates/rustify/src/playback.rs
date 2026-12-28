@@ -473,13 +473,12 @@ impl Desk {
             return;
         }
         if let Some(target) = remote {
-            if let Some(rv) = self.v.connect_volume.as_mut() {
-                rv.target = target;
+            if let Some(rv) = self.v.connect_volume.as_mut().filter(|rv| rv.target == target) {
                 rv.value = v;
                 rv.changed_at = now;
             } else {
                 self.v.connect_volume = Some(RemoteVolume {
-                    target, value: v, changed_at: now, sent_at: f64::NEG_INFINITY,
+                    target, value: v, changed_at: now, sent: None,
                 });
             }
         } else {
@@ -922,6 +921,7 @@ impl Desk {
                     self.errors.remove(&Route::Lyrics(t.uri.clone()));
                 }
             }
+            Pane::Friends => self.retry_friends(),
             _ => (),
         }
     }
@@ -1091,11 +1091,15 @@ impl Desk {
             if n != at && self.v.pane != Pane::None {
                 self.v.pane = tabs[n]
             }
-        } else {
+        } else if pane != Pane::Friends {
             text(ui, sub(a, 4., 0., w, 36.), if pane == Pane::Connect { tr("Devices") } else { tr("Audio output") }, 17., Weight::Bold, WHITE)
         }
-        if icon(ui, "close", sub(a, a.width() - 34., 1., 34., 34.), Icon::Close, tr("Close panel"), false) {
+        if pane != Pane::Friends && icon(ui, "close", sub(a, a.width() - 34., 1., 34., 34.), Icon::Close, tr("Close panel"), false) {
             self.v.pane = Pane::None
+        }
+        if pane == Pane::Friends {
+            let body = ui.available();
+            return self.friends_panel(ui, a, body);
         }
         match pane {
             Pane::Queue => self.queue(ui),

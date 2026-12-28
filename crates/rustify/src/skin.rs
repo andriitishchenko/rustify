@@ -164,6 +164,7 @@ impl Desk {
     pub fn show_skin(&mut self, ctx: &mut Context, skin: Skin) {
         self.extra.skin = Some(skin);
         css::set_skin(skin);
+        css::set_colors(self.extra.palette().copied().unwrap_or_default());
         fonts(ctx, skin);
         self.look = Look::of(skin);
         self.look.apply(ctx);

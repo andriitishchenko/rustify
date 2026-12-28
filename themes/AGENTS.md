@@ -7,7 +7,7 @@ so find out first which one it is:
 | | What it is | Who gets it |
 | --- | --- | --- |
 | **A theme** | A whole look, like Spotify, Liquid Glass and Apple Music: where things are, how they are drawn and how they move. It is **written in Rust** and becomes part of the app. | Everyone, with the next version of Rustify, once its pull request is merged. [Part one](#part-one-a-theme) |
-| **A color theme** | One CSS file that only names colors. It goes with every theme. | Everyone, in the gallery, once its pull request is merged. [Part two](#part-two-a-color-theme) |
+| **A color theme** | One CSS file that only names colors. Each theme keeps the color theme chosen for it. | Everyone, in the gallery, once its pull request is merged. [Part two](#part-two-a-color-theme) |
 | **A change for oneself** | The settings of the theme in use, under **Themes > Appearance**, such as other corners and sizes. Or Custom CSS, which lies over every theme. | Only the person who made it. No pull request. [CUSTOM_CSS.md](https://github.com/Davidonchik/rustify/blob/main/themes/CUSTOM_CSS.md) |
 
 **CSS does not make a theme.** A file that gives Liquid Glass other corners, sizes and colors is a change

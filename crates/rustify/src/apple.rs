@@ -2125,9 +2125,7 @@ impl Desk {
             explicit(ui, top.right(), top.center().y);
         }
         if heart {
-            let near = self.over(ui, a.expand2(vec2(48., 10.)));
-            let shown = ui.ctx.animate_bool(ui.make_id("like-shown"), near, Tuning::SNAP).clamp(0., 1.);
-            self.heart_apple(ui, "like", Rect::from_center_size(vec2(top.right() + mark + 11., top.center().y), vec2(20., 20.)), t, shown, 13., None, false)
+            self.heart_apple(ui, "like", Rect::from_center_size(vec2(top.right() + mark + 11., top.center().y), vec2(20., 20.)), t, 1., 13., None, false)
         }
         let low = sub(a, 0., line + 1., a.width(), line);
         self.artist_line_in(ui, ui.make_id("by"), low, t, small, Weight::Regular, MUTED);
@@ -2563,13 +2561,12 @@ impl Desk {
             Some(t) => {
                 let about = sub(a, 0., 0., w - 76., 46.);
                 self.v.right_targets.push((about, Menu::track(t.clone(), None)));
-                self.song_lines(ui, about, t, 17., 15., 22., false);
-                self.heart_round(ui, "stage-like", vec2(a.right() - 50., a.top() + 22.), 28., t);
+                self.song_lines(ui, about, t, 17., 15., 22., true);
             }
             None => {
-                // Keep clean Apple Music empty deck look with subtle buttons on the right.
-                ui.painter().fill(Rect::from_center_size(vec2(a.right() - 50., a.top() + 22.), Vec2::splat(28.)), Corner::Capsule, Color::white(0.10));
-                ui.painter().icon(vec2(a.right() - 50., a.top() + 22.), 13., Icon::HeartOutline, Color::white(0.45));
+                // Keep the empty deck quiet; the heart lives on the left of the song line.
+                ui.painter().fill(Rect::from_center_size(vec2(a.left() + 14., a.top() + 22.), Vec2::splat(28.)), Corner::Capsule, Color::white(0.10));
+                ui.painter().icon(vec2(a.left() + 14., a.top() + 22.), 13., Icon::HeartOutline, Color::white(0.45));
             }
         }
         if round(ui, "stage-more", vec2(a.right() - 14., a.top() + 22.), 28., Icon::Ellipsis, tr("More options"), false) {
@@ -2609,17 +2606,6 @@ impl Desk {
             self.like(ui.ctx, t)
         }
     }
-    /// The heart that keeps a song, in a round button.
-    fn heart_round(&mut self, ui: &mut Ui, key: &str, at: Vec2, z: f32, t: &Track) {
-        if local_files::is_local_uri(&t.uri) || t.narration.is_some() {
-            return;
-        }
-        let on = self.saved(&t.uri);
-        if round(ui, key, at, z, if on { Icon::Heart } else { Icon::HeartOutline }, if on { tr("Remove from Liked Songs") } else { tr("Add to Liked Songs") }, on) {
-            self.like(ui.ctx, t)
-        }
-    }
-
     // ----- heads of pages -----
 
     /// Cover, title, artist, facts and buttons, all within the height of the cover.
