@@ -203,7 +203,7 @@ fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     user_data::data_dir().join("themes")
 }
 fn file(id: &str) -> PathBuf {
@@ -1623,7 +1623,7 @@ mod tests {
             assert!(text.contains(&format!("| `{name}` | {least} to {most}")), "the guide says something else about {name}")
         }
         for name in known.iter().filter(|n| *n != "--pink") {
-            let works = ["#123456", "0.5", "12px", "40px", "250px"].iter().any(|v| css::parse_css_with_stats(&format!(":root {{ {name}: {v} }}")).1 > 0);
+            let works = ["#123456", "0.5", "12px", "40px", "250px", "wall.jpg"].iter().any(|v| css::parse_css_with_stats(&format!(":root {{ {name}: {v} }}")).1 > 0);
             assert!(works, "{name} is in the guide and has no effect")
         }
         let theme = Theme::read("neon-rain", example(GUIDE));

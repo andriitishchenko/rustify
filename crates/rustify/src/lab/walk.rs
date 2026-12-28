@@ -24,8 +24,8 @@ impl App for Demo {
         self.0.pump_hotkeys(ctx);
         self.0.tick(ctx);
         self.0.shell(ctx, self.1);
-        if chrome::AS_ELSEWHERE.get() && css::apple() {
-            chrome::strip_apple(ctx, false, false, true);
+        if chrome::AS_ELSEWHERE.get() && (css::apple() || css::spotify()) {
+            chrome::strip_in_line(ctx, false, false, true);
         }
         self.0.copy_debug_info(ctx, None, info);
         self.0.share(ctx, None);
@@ -2959,6 +2959,46 @@ async fn apple_window_buttons() {
         w.wait().await;
         free(&w, "player");
         w.save(&format!("am-win-{tag}-player"));
+    }
+    chrome::AS_ELSEWHERE.set(false)
+}
+/// The Spotify version has the window buttons in the line with the search, and nothing lies below them.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn spotify_window_buttons() {
+    chrome::AS_ELSEWHERE.set(true);
+    for (size, tag) in [(WIDE, "wide"), ((1440, 844), "usual"), (NORMAL, "normal"), ((1000, 640), "medium"), (SMALL, "small")] {
+        let mut w = Walk::playing(size).await;
+        w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
+        w.wait().await;
+        let line = |w: &Walk, what: &str| {
+            let all = w.host.ctx.access_nodes();
+            let place = |name: &str| all.iter().find(|n| n.label == name).unwrap_or_else(|| panic!("{tag} {what}: no {name}")).rect;
+            let corner = Rect { min: place("Minimize window").min, max: place("Close window").max };
+            assert_eq!(corner.max.x, size.0 as f32);
+            for n in all.iter().filter(|n| n.role.clickable() && !n.label.ends_with(" window")) {
+                assert!(!n.rect.intersects(&corner), "{tag} {what}: {} at {:?} lies below the buttons {corner:?}", n.label, n.rect);
+            }
+        };
+        line(&w, "home");
+        w.save(&format!("sp-win-{tag}"));
+        let place = |name: &str| w.host.ctx.access_nodes().iter().find(|n| n.label == name).unwrap_or_else(|| panic!("no {name}")).rect;
+        let (home, me) = (place("Home"), place("Profile and settings"));
+        assert_eq!(home.center().y, place("Close window").center().y, "{tag}: they are in one row");
+        assert!(place("Local files").right() <= me.left(), "{tag}: the pictures end before the listener");
+        assert!(home.left() >= 84., "{tag}: the way back has room");
+        let files = place("Local files").center();
+        w.at(files);
+        w.wait().await;
+        w.save(&format!("sp-win-{tag}-name"));
+        w.at(w.find("Close window").unwrap());
+        w.wait().await;
+        w.save(&format!("sp-win-{tag}-hover"));
+        w.desk().v.pane = Pane::Queue;
+        w.desk().v.expanded = true;
+        w.wait().await;
+        line(&w, "player");
+        w.save(&format!("sp-win-{tag}-player"));
     }
     chrome::AS_ELSEWHERE.set(false)
 }
@@ -9458,4 +9498,63 @@ async fn apple_artists_back() {
     w.click("Back");
     w.wait().await;
     assert!(w.desk().route == home, "the page before");
+}
+/// A color theme with a picture makes the Spotify version see-through, and one whose picture is gone does not.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn a_theme_puts_a_picture_behind_the_window() {
+    let folder = themes::folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    // The sun goes down behind three hills.
+    let evening = image::RgbImage::from_fn(1600, 900, |x, y| {
+        let (x, y) = (x as f32 / 900., y as f32 / 900.);
+        let mut c = Color::hex(0x141a3c).lerp(Color::hex(0xf08a5c), y.powf(1.6));
+        let sun = (x - 1.15).hypot(y - 0.42);
+        c = c.lerp(Color::hex(0xffe2a8), ((0.17 - sun) * 300.).clamp(0., 1.)).lerp(Color::hex(0xffb070), (0.45 - sun).max(0.));
+        for (n, hill) in [0x5a3a66, 0x35264f, 0x171330].into_iter().enumerate() {
+            let n = n as f32;
+            let top = 0.56 + n * 0.13 + 0.07 * (x * (3.1 + n) + n * 2.).sin() + 0.02 * (x * 11. + n).sin();
+            c = c.lerp(Color::hex(hill), ((y - top) * 500.).clamp(0., 1.))
+        }
+        image::Rgb([c.r, c.g, c.b].map(|v| (v * 255.) as u8))
+    });
+    evening.save(folder.join("evening.png")).unwrap();
+    let css = |name: &str| format!("/** @name {name} */ :root {{ --bg-image: url(\"{name}.png\"); --bg-top: #10101c; --bg-bottom: #10101c; --accent: #ffc49a; --play-bg: #c8643c; --play-color: #ffffff; --tag-bg: #5a3a66 }}");
+    for name in ["evening", "gone"] {
+        std::fs::write(folder.join(format!("{name}.css")), css(name)).unwrap()
+    }
+    for (tag, size) in [("wide", WIDE), ("small", SMALL)] {
+        let mut w = Walk::playing(size).await;
+        w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
+        w.go(Route::Themes).await;
+        w.app.0.use_theme_named(&mut w.host.ctx, "gone");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        w.wait().await;
+        assert!(css::active().bg_image == Some("gone.png") && !css::see_through(), "{tag}");
+        assert_eq!(css::active().panel, Some(css::PANEL), "solid panels without the picture");
+        w.save(&format!("picture-{tag}-gone"));
+        w.app.0.use_theme_named(&mut w.host.ctx, "evening");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        w.wait().await;
+        assert!(css::see_through(), "{tag}");
+        for (name, route, pane) in [("liked", Route::item(LIKED), Pane::None), ("home", Route::home(), Pane::Queue), ("artist", Route::item("spotify:artist:juno"), Pane::Connect), ("lyrics", Route::home(), Pane::Lyrics)] {
+            w.go(route).await;
+            w.desk().v.pane = pane;
+            w.at(Vec2::ZERO);
+            w.wait().await;
+            w.save(&format!("picture-{tag}-{name}"))
+        }
+        w.desk().v.pane = Pane::None;
+        w.app.0.set_skin(&mut w.host.ctx, Skin::Glass);
+        w.desk().extra.set_theme_setting("background", Some("From the theme".into()));
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        w.wait().await;
+        assert!(!css::see_through(), "only the Spotify version is");
+        w.save(&format!("picture-{tag}-glass"));
+        w.app.0.leave_colors(&mut w.host.ctx)
+    }
+    for file in ["evening.png", "evening.css", "gone.css"] {
+        std::fs::remove_file(folder.join(file)).unwrap()
+    }
+    css::set_theme(Default::default(), false);
 }

@@ -6,6 +6,34 @@ fn extras_path() -> PathBuf {
 /// How long after a change of the Discord settings another one belongs to the same row of them.
 const DISCORD_SETTLES: Duration = Duration::from_secs(2);
 
+fn active_remote_id_in(local_id: &str, disabled: bool, state: &connect::ConnectState, local: &PlayerState) -> Option<String> {
+    if disabled || !state.enabled || !state.connected || local.is_playing() || local.audio_loading {
+        return None;
+    }
+    let cluster = state.cluster.as_ref()?;
+    if !cluster.active_is_remote(local_id) { return None }
+    cluster.active().map(|_| cluster.active_device_id.clone())
+}
+#[test]
+fn connect_ownership_on_wake_uses_the_current_local_transport() {
+    let remote = connect::ConnectState {
+        enabled: true, connected: true,
+        cluster: Some(connect::ClusterView {
+            active_device_id: "other".into(),
+            devices: vec![connect::DeviceView { id: "other".into(), ..Default::default() }],
+            ..Default::default()
+        }), ..Default::default()
+    };
+    let mut local = PlayerState::default();
+    assert_eq!(active_remote_id_in("self", false, &remote, &local).as_deref(), Some("other"));
+    local.now_playing = Some(Track::default());
+    local.playing = true;
+    assert!(active_remote_id_in("self", false, &remote, &local).is_none());
+    local.playing = false;
+    local.audio_loading = true;
+    assert!(active_remote_id_in("self", false, &remote, &local).is_none());
+}
+
 fn restore_for_account(saved: &str, current: &str) -> bool {
     saved.is_empty() || current.is_empty() || saved.eq_ignore_ascii_case(current)
 }
@@ -392,6 +420,7 @@ impl Desk {
             }
         };
         let player = Player::spawn_with(s.clone(), cache);
+        player.on_playback_change(tray::wake);
         let audio = player.snapshot();
         player.set_volume(prefs.volume);
         player.normalize(extra.normalized());
@@ -460,6 +489,7 @@ impl Desk {
             movie: Default::default(),
             mixer: Default::default(),
             themes: Default::default(),
+            picture: Default::default(),
             updater: Default::default(),
             news: if user_data::OWN_NAME.is_none() { updater::News::startup() } else { None },
             v: View::default(),
@@ -1167,17 +1197,7 @@ impl Desk {
     }
 
     fn active_remote_id(&self, local: &PlayerState) -> Option<String> {
-        if self.extra.no_connect || !self.v.connect.enabled || !self.v.connect.connected {
-            return None;
-        }
-        let cluster = self.v.connect.cluster.as_ref()?;
-        if !cluster.active_is_remote(&self.extra.connect_id) {
-            return None;
-        }
-        if local.is_playing() || local.audio_loading {
-            return None;
-        }
-        cluster.active().map(|_| cluster.active_device_id.clone())
+        active_remote_id_in(&self.extra.connect_id, self.extra.no_connect, &self.v.connect, local)
     }
     fn pause_active(&mut self) {
         if let Some(id) = self.remote_target().map(str::to_owned) {
@@ -1659,6 +1679,30 @@ impl Desk {
             None => "Rustify".into(),
         };
         tray::status(&tip, a.is_playing());
+    }
+    /// On Wayland a covered window may get no draw callbacks. Process transport
+    /// events without replacing the state used by the next frame's transition.
+    pub fn transport_woken(&mut self) {
+        self.player.acknowledge_playback_change();
+        self.local = self.player.snapshot();
+        self.mix_tick();
+        if self.v.starts.as_ref().is_some_and(|s| s.is_over(&self.local, s.at.elapsed())) {
+            self.v.starts = None;
+        }
+        // The frame's cached Connect owner may be stale if the compositor has
+        // stopped drawing. A local start or resume must still be published.
+        if self.v.starts.is_none() && !self.local.is_playing() && !self.local.audio_loading && !self.extra.no_connect {
+            let latest = self.connect.snapshot();
+            if active_remote_id_in(&self.extra.connect_id, false, &latest, &self.local).is_some() { return }
+        }
+        let current = self.with_start(self.local.clone());
+        if let Some(media) = &mut self.media {
+            self.v.media_error = media.sync(&current).is_err();
+        }
+        let shown = std::mem::replace(&mut self.audio, current);
+        self.sync_discord();
+        self.sync_tray();
+        self.audio = shown;
     }
     /// `state`, or what it will be as soon as the player begins with what was asked for.
     fn with_start(&self, state: Arc<PlayerState>) -> Arc<PlayerState> {

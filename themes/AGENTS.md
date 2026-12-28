@@ -226,7 +226,8 @@ Every variable may be left out, and then that part stays as the theme has it. Co
 | `--bg-color` | color or `linear-gradient(a, b)` | Both of them at once. |
 | `--bg-glow` | color | A soft light at the top right, Liquid Glass. |
 | `--wallpaper-opacity` | 0 to 1 | How much of the blurred cover is seen over the background of the theme, Liquid Glass. Nothing of it without this. |
-| `--bg-overlay-opacity` | 0 to 1 | How much that cover is darkened, 1 is usual. |
+| `--bg-overlay-opacity` | 0 to 1 | How much that cover is darkened, 1 is usual. With `--bg-image` it is how much black lies over that picture, 0.55 is usual. |
+| `--bg-image` | `url("name.jpg")` | A picture behind the whole window, JPEG, PNG or WebP, in the themes folder next to the file. The Spotify theme becomes clear glass over it. Only for oneself: a shared color theme may not have it. |
 | `--accent` | color | The current song, switches, sliders, whatever is on. |
 | `--text` | color | Titles and names. |
 | `--muted` | color | Second lines: artists, notes. |
@@ -243,6 +244,7 @@ Every variable may be left out, and then that part stays as the theme has it. Co
 | `--button-opacity` | 0 to 1 | Opacity of buttons. |
 | `--button-active-bg` | color or `linear-gradient(a, b)` | The main button of a page or dialog. |
 | `--button-active-color` | color | Words on it. |
+| `--tag-bg` | color | The moods above the liked songs, Spotify. |
 | `--play-bg` | color or `linear-gradient(a, b)` | The round play button. |
 | `--play-color` | color | The sign on it. |
 | `--icon-color` | color | Icons, `--muted` otherwise. |
